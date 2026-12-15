@@ -1,0 +1,76 @@
+# DRAFT ONLY: exact SHA-256 and separate user approval required. Public metadata only.
+name: Public SDK historical publish and provenance evidence
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sdk-publish-provenance-review.yml']
+permissions: {}
+jobs:
+  collect:
+    if: ${{ github.repository == 'kss9002/artbank-sdk-build' && github.event.repository.private == false && github.event.before == 'aed83a7f083bc49320f01f3b25c37aea32288da1' && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Read public npm metadata only; no SDK archives or code execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          mkdir "$work/home" "$work/tmp"
+          cd "$work"
+          timeout 300 env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" python3 -I - <<'PYMETA'
+          import base64, datetime, gzip, hashlib, json, ssl, urllib.request, urllib.parse
+          from urllib.error import HTTPError
+          CONFIG = json.loads('{"attestations":[{"integrity":"sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==","name":"@aws/lambda-invoke-store","url":"https://registry.npmjs.org/-/npm/v1/attestations/@aws%2flambda-invoke-store@0.3.0","version":"0.3.0"},{"integrity":"sha512-J6IP+h0UeQw5N1Owpm0dONIrJYpEJA0MbWGrjOdx7V16U+x7z5iFKLDlqZurKFf6g7eOxl6kyPN7LmvDSbsjZA==","name":"@smithy/core","url":"https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcore@3.43.0","version":"3.43.0"},{"integrity":"sha512-cqIzl6UkKl2O/KvGhO0Ebgq72POAsYp6n65n5Zh2CtCCcCaMsaG0D8f58j0uI/M7YlYn9Lplc6e/jtQzCc/bOA==","name":"@smithy/credential-provider-imds","url":"https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fcredential-provider-imds@4.6.0","version":"4.6.0"},{"integrity":"sha512-h8BdMUrUBhMhMaeK7QqAdINRZezCGuYOCpcOZZ1ewxbHST9rdTd09xwNpvLTYfzDRehxQiReK4SKbdYZxBA+ew==","name":"@smithy/fetch-http-handler","url":"https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2ffetch-http-handler@5.8.1","version":"5.8.1"},{"integrity":"sha512-i1uORV1v3qBqP43ayRKzIdm1q5x14tf8N4Dd06/QUX1Szm6VxHMrTsu20X5E63UFsaNZCRjI4SXG0jDmqYa+3w==","name":"@smithy/node-http-handler","url":"https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fnode-http-handler@4.14.2","version":"4.14.2"},{"integrity":"sha512-pUD4rYByPT0JzealoFbIO5XkyeJxYjrXCjMAdKL16pOKH4aVIY3PnD3RUfWrHv0/NLxQDV4r/uS6RVDdB3sANw==","name":"@smithy/signature-v4","url":"https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2fsignature-v4@5.7.6","version":"5.7.6"},{"integrity":"sha512-4zXqqxCPZFUQ5ByaqaCrMCiaKo2aJ7df05sVEy+hdWMtDzNXIkPoy8S0ZpgYZSrBAii/3YtLAAkfq92lNeEd0g==","name":"@smithy/types","url":"https://registry.npmjs.org/-/npm/v1/attestations/@smithy%2ftypes@4.21.0","version":"4.21.0"},{"integrity":"sha512-ma47ABeUiTsmG4McKDtGCgQSiTCatM97Mlbn13K42N1kPSFE14oN3WFMjtyL4KubhGvQTqYheKl4Qx2bJtMXLQ==","name":"bowser","url":"https://registry.npmjs.org/-/npm/v1/attestations/bowser@2.15.1","version":"2.15.1"}],"legacy":{"mnemonist":{"gitHead":"4a86fbe420f03923c2562378bf4f3bb25cb011af","key_expires_utc":"2025-01-29T00:00:00.000Z","key_id":"SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA","lock_integrity":"sha512-2K9QYubXx/NAjv4VLq1d1Ly8pWNC5L3BrixtdkyTegXWJIqY+zLNDhhX/A+ZwWt70tB1S8H4BE8FLYEFyNoOBw==","version":"0.38.3"},"obliterator":{"gitHead":"1b9b955e9b29d0f13c391f5e83c7a966693a6ad0","key_expires_utc":"2025-01-29T00:00:00.000Z","key_id":"SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA","lock_integrity":"sha512-9WXswnqINnnhOG/5SLimUlzuU1hFJUc8zkwyD59Sd+dPOMf05PmnYG/d6Q7HZ+KmgkZJa1PxRso6QdM3sTNHig==","version":"1.6.1"}}}')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise HTTPError(req.full_url, code, 'REDIRECT_DENIED', headers, fp)
+          client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+          blobs = {}
+          def fetch(name, url, limit):
+              u=urllib.parse.urlsplit(url)
+              if u.scheme!='https' or u.netloc!='registry.npmjs.org' or u.query or u.fragment:
+                  raise ValueError('OFFICIAL_REGISTRY_ONLY')
+              req=urllib.request.Request(url,headers={'Accept':'application/json','Accept-Encoding':'identity','User-Agent':'public-metadata-review/1'},method='GET')
+              with client.open(req,timeout=18) as f:
+                  if f.status!=200 or f.geturl()!=url or 'json' not in f.headers.get('Content-Type','').lower():
+                      raise ValueError('RESPONSE_DENIED')
+                  raw=f.read(limit+1)
+                  if len(raw)>limit: raise ValueError('RESPONSE_TOO_LARGE')
+                  stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
+                  headers={k:f.headers.get(k) for k in ('Date','ETag','Last-Modified','Content-Type')}
+              data=json.loads(raw)
+              if not isinstance(data,dict): raise ValueError('JSON_OBJECT_REQUIRED')
+              blobs[name]=raw
+              return data,{'url':url,'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw),'retrieved_at_utc':stamp,'headers':headers}
+          keyset,key_receipt=fetch('registry-keys.json','https://registry.npmjs.org/-/npm/v1/keys',65536)
+          keys={k['keyid']:k for k in keyset['keys']}
+          if len(keys)!=len(keyset['keys']): raise ValueError('DUPLICATE_KEYS')
+          review={'kind':'PUBLIC_REGISTRY_METADATA_ONLY_UNREVIEWED','registry_keys':key_receipt,'historical':[],'attestations':[],'independent_review':False,'sdk_installed':False,'sdk_executed':False,'actual_execution_allowed':False}
+          for name,expected in CONFIG['legacy'].items():
+              pack,rec=fetch('packument-'+name+'.json','https://registry.npmjs.org/'+name,4*1024*1024)
+              version=expected['version']; v=pack['versions'][version]; dist=v['dist']; pub=pack['time'][version]
+              key=keys[expected['key_id']]; exp=key['expires']
+              dt=lambda x:datetime.datetime.fromisoformat(x.replace('Z','+00:00'))
+              if pack['name']!=name or v['name']!=name or v['version']!=version or v.get('gitHead')!=expected['gitHead'] or dist['integrity']!=expected['lock_integrity'] or not any(s.get('keyid')==expected['key_id'] for s in dist['signatures']):
+                  raise ValueError('LOCK_OR_SOURCE_MISMATCH')
+              if exp!=expected['key_expires_utc'] or dt(pub)>=dt(exp): raise ValueError('KEY_EXPIRY_REVIEW_REQUIRED')
+              review['historical'].append({'name':name,'version':version,'time_version':pub,'key_expires':exp,'gitHead':v['gitHead'],'integrity':dist['integrity'],'signatures':dist['signatures'],'receipt':rec})
+          for i,r in enumerate(CONFIG['attestations']):
+              # Fetch only original public bundles. This does not verify Sigstore signatures.
+              obj,rec=fetch('attestation-%02d.json'%i,r['url'],2*1024*1024)
+              if not isinstance(obj.get('attestations'),list) or not obj['attestations']: raise ValueError('ATTESTATION_MISSING')
+              review['attestations'].append({**r,'receipt':rec,'bundle_count':len(obj['attestations']),'verified':False})
+          blobs['metadata-collection.json']=(json.dumps(review,sort_keys=True,separators=(',',':'))+'\n').encode()
+          # No upload-artifact or persistent storage. Return bounded, losslessly encoded public bytes in normal logs.
+          encoded={name:base64.b64encode(gzip.compress(raw,mtime=0)).decode('ascii') for name,raw in blobs.items()}
+          if sum(map(len,encoded.values()))>384*1024: raise ValueError('LOG_EVIDENCE_LIMIT')
+          for name,raw in blobs.items():
+              data=encoded[name]; chunks=[data[i:i+700] for i in range(0,len(data),700)]
+              print('SDK_META_BEGIN',name,len(raw),len(chunks),hashlib.sha256(raw).hexdigest())
+              for i,chunk in enumerate(chunks): print('SDK_META_CHUNK',name,i,chunk)
+              print('SDK_META_END',name)
+          print('SDK_META_ONLY_UNREVIEWED_NOT_APPROVED')
+          PYMETA
