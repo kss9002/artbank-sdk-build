@@ -1,0 +1,75 @@
+# REVIEW ONLY: do not upload before explicit approval for PUBLIC repository and one run.
+name: SDK public registry lock candidate
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sdk-lock-candidate.yml']
+permissions: {}
+jobs:
+  candidate:
+    if: ${{ github.run_attempt == 1 && github.event.created == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Resolve public dependency metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          mkdir home tmp
+          : > empty-user.npmrc
+          : > empty-global.npmrc
+          cat > package.json <<'JSON'
+          {
+            "name": "sdk-lock-candidate",
+            "version": "0.0.0",
+            "private": true,
+            "dependencies": {
+              "@aws-sdk/client-dynamodb": "3.1185.0",
+              "@aws-sdk/lib-dynamodb": "3.1185.0",
+              "@aws-sdk/client-kms": "3.1185.0",
+              "@aws-sdk/client-s3": "3.1185.0",
+              "@aws-sdk/client-sqs": "3.1185.0"
+            }
+          }
+          JSON
+          node --version
+          npm --version
+          # New public-registry metadata only. Do not install or run dependency code.
+          timeout 240 env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" CI=true npm install \
+            --package-lock-only --ignore-scripts --no-audit --no-fund \
+            --fetch-retries=0 --fetch-timeout=60000 --registry=https://registry.npmjs.org/ \
+            --strict-ssl=true --lockfile-version=3 \
+            --userconfig="$work/empty-user.npmrc" --globalconfig="$work/empty-global.npmrc"
+          test ! -d node_modules
+          python3 - <<'PYLOCK'
+          import json, hashlib, base64, gzip, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          p=Path('package.json').read_bytes()
+          l=Path('package-lock.json').read_bytes()
+          assert len(l) <= 512000, 'LOCK_TOO_LARGE'
+          d=json.loads(l); expected=json.loads(p)['dependencies']
+          assert d.get('lockfileVersion') == 3 and d['packages']['']['dependencies'] == expected
+          for name, version in expected.items():
+              assert d['packages']['node_modules/'+name]['version'] == version, 'ROOT_VERSION_MISMATCH'
+          for path, item in d['packages'].items():
+              if not path: continue
+              assert path.startswith('node_modules/') and not item.get('link'), 'NON_REGISTRY_DEPENDENCY'
+              u=urlsplit(item.get('resolved',''))
+              assert u.scheme=='https' and u.netloc=='registry.npmjs.org' and not u.query and not u.fragment, 'NON_REGISTRY_ORIGIN'
+              integrity=item.get('integrity','')
+              assert re.fullmatch(r'sha512-[A-Za-z0-9+/]+={0,2}', integrity), 'MISSING_SHA512'
+              assert len(base64.b64decode(integrity[7:],validate=True))==64, 'INVALID_SHA512'
+          # These are public metadata candidates, not independent verification or acquired SDK bytes.
+          for name, raw in [('package.json',p),('package-lock.json',l)]:
+              encoded=base64.b64encode(gzip.compress(raw,mtime=0)).decode('ascii')
+              chunks=[encoded[i:i+700] for i in range(0,len(encoded),700)]
+              print('SDK_CANDIDATE_BEGIN',name,len(raw),len(chunks),hashlib.sha256(raw).hexdigest())
+              for i,c in enumerate(chunks): print('SDK_CANDIDATE_CHUNK',name,i,c)
+              print('SDK_CANDIDATE_END',name)
+          print('SDK_CANDIDATE_ONLY_NOT_APPROVED')
+          PYLOCK
