@@ -1,0 +1,286 @@
+# REVIEW ONLY: requires separate FORMA approval before upload or execution.
+# Metadata/lock URL validation is not tarball-byte verification or egress enforcement.
+# New lock candidate only; no original lock recovery, app build, product test, or deployment.
+name: FORMA v116 dependency metadata only
+on:
+  push:
+    branches: [forma-v116-metadata-20261215]
+    paths: [.github/workflows/forma-admin-lock-v116.yml]
+permissions: {}
+concurrency:
+  group: forma-v116-metadata-20261215
+  cancel-in-progress: false
+jobs:
+  metadata:
+    if: >-
+      ${{ github.repository == 'kss9002/artbank-sdk-build' &&
+          github.event.repository.private == false &&
+          github.event.before == 'e2b8b9c8ab12cefff2988777ae4c4eeacd7fce0d' &&
+          github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Collect official metadata and a new lock without installing modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'FORMA_PY'
+          import base64, datetime, gzip, hashlib, json, os, pathlib, re, shutil
+          import signal, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+          
+          SOURCE_B64 = "ewogICJuYW1lIjogImZvcm1hLWFkbWluLW5vbnByb2R1Y3Rpb24tcmV2aWV3LXYxMTIiLAogICJ2ZXJzaW9uIjogIjAuMC4xMTIiLAogICJwcml2YXRlIjogdHJ1ZSwKICAiZGVzY3JpcHRpb24iOiAiU291cmNlLW9ubHkgaXNvbGF0ZWQgc3ludGhldGljIHJldmlldyBjYW5kaWRhdGU7IG5vdCBhIHByb2R1Y3Rpb24gYXBwbGljYXRpb24gb3IgYXBwcm92ZWQgZGVwbG95bWVudC4iLAogICJkZXBlbmRlbmNpZXMiOiB7CiAgICAibmV4dCI6ICIxNi40LjUiLAogICAgInJlYWN0IjogIjE5LjEuMCIsCiAgICAicmVhY3QtZG9tIjogIjE5LjEuMCIKICB9Cn0K"
+          SOURCE_SHA256 = "2a734ec3acd4ead56d21a41b7861b1d91945f842d7ce527a61e52af7862e4bd3"
+          PINS = {"next": "16.4.5", "react": "19.1.0", "react-dom": "19.1.0"}
+          REGISTRY = "https://registry.npmjs.org/"
+          MAX_METADATA = 512 * 1024
+          MAX_LOCK = 2 * 1024 * 1024
+          MAX_LOG = 64 * 1024
+          MAX_EXPORT = 1024 * 1024
+          CHUNK = 6144
+          status = {"status": "HOLD", "purpose": "new metadata-only lock candidate",
+                    "failures": [], "tarball_bytes_verified": False,
+                    "registry_egress_enforced": False, "application_build_run": False,
+                    "product_tests_run": False, "dependency_install_requested": False}
+          receipts = []
+          
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+          
+          def dump(path, value):
+              path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          
+          def fail(phase, error):
+              status["failures"].append({"phase": phase, "error": str(error)[:1600]})
+          
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+          
+          def registry_url(value):
+              require(isinstance(value, str), "registry URL must be text")
+              p = urllib.parse.urlsplit(value)
+              require(p.scheme == "https" and p.hostname == "registry.npmjs.org"
+                      and p.port in (None, 443) and not p.username and not p.password
+                      and not p.query and not p.fragment, "non-registry or non-HTTPS URL")
+              return value
+          
+          def sha512_sri(value):
+              require(isinstance(value, str) and value.startswith("sha512-")
+                      and not any(c.isspace() for c in value), "single sha512 integrity required")
+              require(len(base64.b64decode(value[7:], validate=True)) == 64, "bad sha512 digest")
+              return value
+          
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise ValueError("registry redirect rejected")
+          
+          def read_bounded(response, maximum, deadline):
+              chunks, total = [], 0
+              while True:
+                  require(time.monotonic() < deadline, "metadata wall-time limit exceeded")
+                  part = response.read(min(65536, maximum + 1 - total))
+                  if not part:
+                      return b"".join(chunks)
+                  total += len(part)
+                  require(total <= maximum, "metadata size limit exceeded")
+                  chunks.append(part)
+          
+          def collect_metadata(directory, name, version):
+              url = registry_url(REGISTRY + urllib.parse.quote(name, safe="") + "/" + version)
+              receipt = {"name": name, "version": version, "url": url,
+                         "requested_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                         "retries": 0, "redirects_allowed": False}
+              receipts.append(receipt)
+              try:
+                  request = urllib.request.Request(url, headers={"Accept": "application/json",
+                              "User-Agent": "FORMA-v116-metadata-only/1"})
+                  opener = urllib.request.build_opener(NoRedirect())
+                  with opener.open(request, timeout=10) as response:
+                      receipt["status"] = response.status
+                      receipt["headers"] = {k: response.headers[k] for k in
+                          ("Content-Type", "Content-Length", "ETag", "Last-Modified", "Date")
+                          if k in response.headers}
+                      require(response.status == 200, "registry response is not 200")
+                      raw = read_bounded(response, MAX_METADATA, time.monotonic() + 20)
+                  filename = "registry-" + name + "-" + version + ".json"
+                  (directory / filename).write_bytes(raw)
+                  receipt.update({"file": filename, "bytes": len(raw), "sha256": sha(raw)})
+                  metadata = json.loads(raw)
+                  require(metadata.get("name") == name and metadata.get("version") == version,
+                          "registry name/version mismatch")
+                  sha512_sri(metadata["dist"]["integrity"])
+                  registry_url(metadata["dist"]["tarball"])
+                  receipt["validated"] = True
+                  return metadata
+              except urllib.error.HTTPError as error:
+                  receipt.update({"status": error.code, "error": str(error)[:1600]})
+                  raise
+              except Exception as error:
+                  receipt["error"] = str(error)[:1600]
+                  raise
+          
+          def export(directory):
+              names = ["package.json", "environment.json", "registry-receipts.json", "command.json",
+                       "npm-output.txt", "package-lock.json"]
+              names += ["registry-" + name + "-" + version + ".json" for name, version in PINS.items()]
+              encoded, manifest, used = {}, [], 0
+              for name in names:
+                  path = directory / name
+                  if not path.is_file():
+                      continue
+                  cap = MAX_LOCK if name == "package-lock.json" else MAX_METADATA
+                  if path.stat().st_size > cap:
+                      fail("export", name + " exceeds raw export bound")
+                      manifest.append({"name": name, "bytes": path.stat().st_size,
+                                       "exported": False, "reason": "raw-size bound"})
+                      continue
+                  raw = path.read_bytes()
+                  packed = gzip.compress(raw, mtime=0)
+                  payload = base64.b64encode(packed).decode("ascii")
+                  item = {"name": name, "bytes": len(raw), "sha256": sha(raw),
+                          "gzip_sha256": sha(packed), "base64_bytes": len(payload)}
+                  if used + len(payload) > MAX_EXPORT - 65536:
+                      fail("export", name + " exceeds total export budget")
+                      item.update({"exported": False, "reason": "aggregate bound"})
+                  else:
+                      encoded[name] = payload
+                      used += len(payload)
+                      item["exported"] = True
+                  manifest.append(item)
+              status["status"] = "HOLD" if status["failures"] else "PASS_METADATA_ONLY_NEW_LOCK"
+              status["finished_at_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+              status["limits"] = {"metadata_bytes_each": MAX_METADATA, "lock_bytes": MAX_LOCK,
+                                  "npm_seconds": 180, "log_bytes": MAX_LOG,
+                                  "base64_export_bytes_total": MAX_EXPORT}
+              dump(directory / "status.json", status)
+              raw = (directory / "status.json").read_bytes()
+              packed = gzip.compress(raw, mtime=0)
+              encoded["status.json"] = base64.b64encode(packed).decode("ascii")
+              manifest.append({"name": "status.json", "bytes": len(raw), "sha256": sha(raw),
+                  "gzip_sha256": sha(packed), "base64_bytes": len(encoded["status.json"]), "exported": True})
+              raw = (json.dumps({"format": "FORMA_V116_GZIP_BASE64_V1", "files": manifest},
+                                indent=2) + "\n").encode()
+              packed = gzip.compress(raw, mtime=0)
+              encoded["manifest.json"] = base64.b64encode(packed).decode("ascii")
+              require(sum(map(len, encoded.values())) <= MAX_EXPORT, "core export budget exceeded")
+              lookup = {x["name"]: x for x in manifest}
+              lookup["manifest.json"] = {"name": "manifest.json", "bytes": len(raw),
+                  "sha256": sha(raw), "gzip_sha256": sha(packed)}
+              for name, payload in encoded.items():
+                  count = (len(payload) + CHUNK - 1) // CHUNK
+                  print("FORMA_V116_FILE_BEGIN " + json.dumps({**lookup[name], "chunks": count}), flush=True)
+                  for i in range(count):
+                      print("FORMA_V116_CHUNK " + name + " " + str(i + 1) + "/" + str(count)
+                            + " " + payload[i * CHUNK:(i + 1) * CHUNK], flush=True)
+                  print("FORMA_V116_FILE_END " + name + " " + lookup[name]["sha256"], flush=True)
+              print("FORMA_V116_RESULT " + json.dumps({"status": status["status"],
+                  "failure_count": len(status["failures"])}), flush=True)
+          
+          with tempfile.TemporaryDirectory(prefix="forma-v116-metadata-", dir=os.environ["RUNNER_TEMP"]) as temporary:
+              directory = pathlib.Path(temporary)
+              original = base64.b64decode(SOURCE_B64, validate=True)
+              try:
+                  require(sha(original) == SOURCE_SHA256, "embedded original package hash mismatch")
+                  require(json.loads(original)["dependencies"] == PINS, "unexpected original dependency pins")
+                  (directory / "package.json").write_bytes(original)
+                  node, npm = shutil.which("node"), shutil.which("npm")
+                  require(node and npm, "preinstalled node/npm missing; downloads forbidden")
+                  for name in ("npm-cache", "npm-temp"):
+                      (directory / name).mkdir()
+                  for name in ("user.npmrc", "global.npmrc"):
+                      (directory / name).write_bytes(b"")
+                  tool_path = ":".join(dict.fromkeys([str(pathlib.Path(node).parent),
+                              str(pathlib.Path(npm).parent), "/usr/bin", "/bin"]))
+                  clean = ["/usr/bin/env", "-i", "PATH=" + tool_path,
+                           "TMPDIR=" + str(directory / "npm-temp"), "LC_ALL=C.UTF-8"]
+                  config = ["--userconfig=" + str(directory / "user.npmrc"),
+                            "--globalconfig=" + str(directory / "global.npmrc"),
+                            "--cache=" + str(directory / "npm-cache")]
+                  def version(command):
+                      return subprocess.run(clean + command, cwd=directory, check=True, timeout=10,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout.strip()
+                  node_version = version([node, "--version"])
+                  npm_version = version([npm] + config + ["--version"])
+                  environment = {"node": node_version, "npm": npm_version,
+                      "node_path": node, "npm_path": npm,
+                      "runner": {k: os.environ.get(k) for k in
+                          ("RUNNER_OS", "RUNNER_ARCH", "ImageOS", "ImageVersion")},
+                      "run": {k: os.environ.get(k) for k in
+                          ("GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_REF", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")}}
+                  dump(directory / "environment.json", environment)
+                  node_match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", node_version)
+                  npm_match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", npm_version)
+                  require(node_match and tuple(map(int, node_match.groups())) >= (20, 9, 0), "Node <20.9.0 or unknown version")
+                  require(npm_match and int(npm_match.group(1)) in (10, 11), "npm must be preinstalled major 10 or 11")
+                  metadata = {}
+                  for name, pin in PINS.items():
+                      try:
+                          metadata[name] = collect_metadata(directory, name, pin)
+                      except Exception as error:
+                          fail("registry:" + name, error)
+                  require(len(metadata) == len(PINS), "incomplete official direct-dependency metadata")
+                  command = clean + [npm, "install", "--package-lock-only", "--ignore-scripts",
+                      "--no-audit", "--no-fund", "--strict-peer-deps", "--engine-strict",
+                      "--fetch-retries=0", "--fetch-timeout=30000", "--lockfile-version=3",
+                      "--registry=" + REGISTRY] + config
+                  dump(directory / "command.json", {"argv": command, "timeout_seconds": 180,
+                      "environment_cleared": True, "new_lock_not_original": True})
+                  with (directory / "npm-output.full").open("wb") as output:
+                      npm_process = subprocess.Popen(command, cwd=directory, stdout=output,
+                          stderr=subprocess.STDOUT, start_new_session=True)
+                      try:
+                          npm_exit_code = npm_process.wait(timeout=180)
+                          status["npm_exit_code"] = npm_exit_code
+                      except subprocess.TimeoutExpired:
+                          status["npm_timed_out"] = True
+                          try:
+                              os.killpg(npm_process.pid, signal.SIGKILL)
+                          except ProcessLookupError:
+                              pass
+                          npm_process.wait(timeout=10)
+                          raise
+                      finally:
+                          output.flush()
+                          with (directory / "npm-output.full").open("rb") as captured:
+                              bounded = captured.read(MAX_LOG)
+                          (directory / "npm-output.txt").write_bytes(bounded)
+                          status["npm_log_truncated"] = (directory / "npm-output.full").stat().st_size > MAX_LOG
+                  require(npm_exit_code == 0, "npm metadata resolution failed")
+                  require(not os.path.lexists(directory / "node_modules"), "unexpected node_modules entry")
+                  require((directory / "package.json").read_bytes() == original, "input package changed")
+                  lock_path = directory / "package-lock.json"
+                  require(lock_path.stat().st_size <= MAX_LOCK, "lock exceeds bound")
+                  lock = json.loads(lock_path.read_bytes())
+                  require(lock.get("lockfileVersion") == 3, "unexpected lockfile version")
+                  require(lock.get("name") == json.loads(original)["name"] and
+                          lock.get("version") == json.loads(original)["version"], "lock identity mismatch")
+                  packages = lock["packages"]
+                  require(packages[""]["dependencies"] == PINS, "root dependency pins changed")
+                  for path, record in packages.items():
+                      if not path:
+                          continue
+                      require(path.startswith("node_modules/") and ".." not in path.split("/")
+                              and "\\" not in path and not record.get("link"), "link or invalid package path")
+                      require(isinstance(record.get("version"), str) and record["version"], "missing locked version")
+                      registry_url(record["resolved"])
+                      sha512_sri(record["integrity"])
+                  for name, pin in PINS.items():
+                      record = packages["node_modules/" + name]
+                      require(record["version"] == pin, "direct locked version mismatch")
+                      require(record["resolved"] == metadata[name]["dist"]["tarball"]
+                              and record["integrity"] == metadata[name]["dist"]["integrity"],
+                              "direct lock differs from captured official metadata")
+                  status.update({"locked_package_count_excluding_root": len(packages) - 1,
+                      "lock_sha256": sha(lock_path.read_bytes()), "input_sha256": SOURCE_SHA256,
+                      "registry_validation": "metadata and lock URLs only; no network sandbox claim"})
+              except Exception as error:
+                  fail("metadata-intake", error)
+              finally:
+                  if (directory / "package.json").is_file() and (directory / "package.json").read_bytes() != original:
+                      fail("final-input-check", "package.json changed")
+                  if os.path.lexists(directory / "node_modules"):
+                      fail("final-install-check", "unexpected node_modules entry")
+                  dump(directory / "registry-receipts.json", receipts)
+                  export(directory)
+          sys.exit(1 if status["failures"] else 0)
+          FORMA_PY
