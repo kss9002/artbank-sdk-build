@@ -1,0 +1,195 @@
+# DRAFT: upload only after explicit approval for this exact file and one public metadata-only run.
+name: SDK public strict peer compatibility candidate
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sdk-lock-compatibility.yml']
+permissions: {}
+jobs:
+  candidate:
+    if: ${{ github.repository == 'kss9002/artbank-sdk-build' && github.event.repository.private == false && github.event.before == '20e19b09c3569cd2f66e096e0f49abd9251f5466' && github.event.deleted == false && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Resolve strict peer compatibility metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          mkdir home tmp
+          : > empty-user.npmrc
+          : > empty-global.npmrc
+          base64 -d <<'SEED' | gzip -d > seed-lock.json
+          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
+          +c/f/g+TaF8QslgAAA==
+          SEED
+          printf '%s  %s\n' '2307b1ef9bfc17b1ac21c3aaacfec693705dee7f06c40ed09b71959de83449d0' seed-lock.json | sha256sum -c -
+          cp seed-lock.json package-lock.json
+          base64 -d <<'PKG' > package.json
+          ewogICJuYW1lIjogInNkay1sb2NrLWNhbmRpZGF0ZSIsCiAgInZlcnNpb24iOiAiMC4wLjAiLAogICJwcml2YXRlIjogdHJ1ZSwKICAiZGVwZW5kZW5jaWVzIjogewogICAgIkBhd3Mtc2RrL2NsaWVudC1keW5hbW9kYiI6ICIzLjExODYuMCIsCiAgICAiQGF3cy1zZGsvbGliLWR5bmFtb2RiIjogIjMuMTE4NS4wIiwKICAgICJAYXdzLXNkay9jbGllbnQta21zIjogIjMuMTE4NS4wIiwKICAgICJAYXdzLXNkay9jbGllbnQtczMiOiAiMy4xMTg1LjAiLAogICAgIkBhd3Mtc2RrL2NsaWVudC1zcXMiOiAiMy4xMTg1LjAiCiAgfQp9Cg==
+          PKG
+          printf '%s  %s\n' '175f74516db1e6b77daaea1327583d7929ce05719ee2219dbb73d0cc7e32e796' package.json | sha256sum -c -
+          node --version
+          npm --version
+          # Resolve metadata only against existing lock seed; do not install any package.
+          timeout 170 env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" CI=true npm install \
+            --package-lock-only --strict-peer-deps --legacy-peer-deps=false --force=false \
+            --engine-strict=true --ignore-scripts --no-audit --no-fund \
+            --fetch-retries=0 --fetch-timeout=30000 --registry=https://registry.npmjs.org/ \
+            --strict-ssl=true --lockfile-version=3 \
+            --userconfig="$work/empty-user.npmrc" --globalconfig="$work/empty-global.npmrc"
+          test ! -d node_modules
+          printf '%s  %s\n' '175f74516db1e6b77daaea1327583d7929ce05719ee2219dbb73d0cc7e32e796' package.json | sha256sum -c -
+          cat > review.cjs <<'JSREVIEW'
+          const fs=require('node:fs'),p=require('node:path'),cp=require('node:child_process');
+          const cli=fs.realpathSync(cp.execFileSync('which',['npm'],{encoding:'utf8'}).trim());
+          const semver=require(p.join(p.dirname(cli),'../node_modules/semver'));
+          const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
+          const pkg=read('package.json'),old=read('seed-lock.json').packages,lock=read('package-lock.json'),all=lock.packages;
+          const sorted=o=>JSON.stringify(Object.entries(o||{}).sort());
+          function requireOK(c,reason){if(!c)throw new Error(reason)}
+          requireOK(lock.lockfileVersion===3&&sorted(pkg.dependencies)===sorted(all[''].dependencies),'ROOT_MANIFEST_MISMATCH');
+          const expected={'@aws-sdk/client-dynamodb':'3.1186.0','@aws-sdk/lib-dynamodb':'3.1185.0','@aws-sdk/client-kms':'3.1185.0','@aws-sdk/client-s3':'3.1185.0','@aws-sdk/client-sqs':'3.1185.0'};
+          requireOK(sorted(pkg.dependencies)===sorted(expected),'ROOT_SCOPE_CHANGED');
+          for(const [name,v] of Object.entries(expected)) requireOK(all['node_modules/'+name]?.version===v,'ROOT_VERSION:'+name);
+          const keys=Object.keys(all).filter(Boolean),edges=[],changes=[];
+          requireOK(keys.length>0&&keys.length<=100,'PACKAGE_COUNT_BOUND');
+          function lookup(from,dep){let dir=from;for(let i=0;i<100;i++){if(p.posix.basename(dir)!=='node_modules'){const k=(dir?dir+'/':'')+'node_modules/'+dep;if(Object.hasOwn(all,k))return k;}if(!dir)break;const parent=p.posix.dirname(dir);dir=parent==='.'?'':parent;}return null;}
+          let util=0;
+          for(const k of keys){
+           const item=all[k],name=k.split('node_modules/').pop(),short=name.split('/').pop();
+           requireOK(/^(?:node_modules\/(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+\/)*node_modules\/(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/.test(k)&&!item.link&&!item.inBundle&&!!semver.valid(item.version),'INVALID_PACKAGE:'+k);
+           requireOK(item.resolved===`https://registry.npmjs.org/${name}/-/${short}-${item.version}.tgz`,'REGISTRY_ORIGIN:'+k);
+           const m=/^sha512-([A-Za-z0-9+/]+={0,2})$/.exec(item.integrity||'');requireOK(!!m&&Buffer.from(m[1],'base64').length===64&&Buffer.from(m[1],'base64').toString('base64')===m[1],'SRI_DECLARATION:'+k);
+           requireOK(!item.engines?.node||semver.satisfies(process.version,item.engines.node),'NODE_ENGINE:'+k);
+           if(name==='@aws-sdk/client-dynamodb')requireOK(item.version==='3.1186.0','DUPLICATE_DYNAMODB_CLIENT');
+           if(name==='@aws-sdk/util-dynamodb'){util++;requireOK(item.version==='3.996.10','UNAPPROVED_UTIL_CHANGE');}
+           for(const type of ['dependencies','peerDependencies','optionalDependencies'])for(const [dep,range] of Object.entries(item[type]||{})){
+            requireOK(!!semver.validRange(range),'NON_SEMVER_DEPENDENCY:'+dep);
+            const found=lookup(type==='peerDependencies'?p.posix.dirname(k):k,dep),ver=found?all[found].version:null;
+            const optional=type==='optionalDependencies'||(type==='peerDependencies'&&item.peerDependenciesMeta?.[dep]?.optional===true);
+            const pass=found?semver.satisfies(ver,range):optional;edges.push({from:k,type,dep,range,found,ver,optional,pass});
+            requireOK(pass,'UNSATISFIED_EDGE:'+k+':'+dep+':'+range);
+           }
+          }
+          requireOK(util>0,'UTIL_MISSING');
+          for(const k of new Set([...Object.keys(old),...Object.keys(all)]))if(k&&JSON.stringify(old[k])!==JSON.stringify(all[k]))changes.push({path:k,old:old[k]?.version??null,new:all[k]?.version??null});
+          requireOK(changes.length<=20,'CHANGE_SCOPE_EXCEEDED');
+          fs.writeFileSync('compatibility-review.json',JSON.stringify({status:'METADATA_CANDIDATE_ONLY',node:process.version,packageCount:keys.length,edgesChecked:edges.length,edgesFailed:edges.filter(x=>!x.pass).length,changes,edges,installed:false,executed:false,independentIntegrityVerified:false},null,2)+'\n');
+          console.log('STRICT_LOCK_GRAPH_PASS',keys.length,edges.length,changes.length);
+          JSREVIEW
+          node review.cjs
+          cat > metadata.py <<'PYMETA'
+          import json, urllib.request, urllib.parse, re, hashlib, base64
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise RuntimeError('REGISTRY_REDIRECT_BLOCKED')
+          registry=urllib.request.build_opener(NoRedirect())
+          def name_of(path): return path.rsplit('node_modules/',1)[-1]
+          def get_meta(pair):
+              name,version=pair
+              assert re.fullmatch(r'(?:@[a-z0-9._-]+/)?[a-z0-9._-]+',name)
+              assert re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?',version)
+              url='https://registry.npmjs.org/'+urllib.parse.quote(name,safe='@')+'/'+version
+              with registry.open(urllib.request.Request(url,headers={'Accept':'application/json','User-Agent':'sdk-lock-compatibility-candidate/1'}),timeout=12) as response:
+                  assert response.status==200 and response.geturl()==url
+                  raw=response.read(2_000_001)
+                  assert len(raw)<=2_000_000
+              m=json.loads(raw)
+              assert m.get('name')==name and m.get('version')==version
+              d=m.get('dist',{}); expected='https://registry.npmjs.org/'+name+'/-/'+name.split('/')[-1]+'-'+version+'.tgz'
+              assert d.get('tarball')==expected
+              i=d.get('integrity',''); assert re.fullmatch(r'sha512-[A-Za-z0-9+/]+={0,2}',i) and len(base64.b64decode(i[7:],validate=True))==64
+              return {'name':name,'version':version,'metadataUrl':url,'metadataResponseSha256':hashlib.sha256(raw).hexdigest(),'dist':{'tarball':expected,'integrity':i},**{k:m.get(k,{}) for k in ('dependencies','optionalDependencies','peerDependencies','peerDependenciesMeta','engines')},'deprecated':m.get('deprecated')}
+          old=json.loads(Path('seed-lock.json').read_text())['packages']; current=json.loads(Path('package-lock.json').read_text())['packages']
+          # Reuse unchanged prior public metadata; independently fetch changed entries and both DynamoDB targets.
+          pairs={('@aws-sdk/client-dynamodb','3.1186.0'),('@aws-sdk/util-dynamodb','3.996.10')}
+          for path,item in current.items():
+              if path and old.get(path)!=item: pairs.add((name_of(path),item['version']))
+          assert len(pairs)<=20,'CHANGE_SCOPE_EXCEEDED'
+          with ThreadPoolExecutor(max_workers=4) as pool: metas=list(pool.map(get_meta,sorted(pairs)))
+          for m in metas:
+              hits=[v for p,v in current.items() if p and name_of(p)==m['name'] and v['version']==m['version']]
+              assert hits,'TARGET_NOT_IN_RESOLVED_TREE'
+              assert not m['deprecated'],'DEPRECATED_CHANGED_PACKAGE'
+              for v in hits:
+                  assert v.get('resolved')==m['dist']['tarball'] and v.get('integrity')==m['dist']['integrity'],'REGISTRY_DIST_MISMATCH'
+                  for k in ('dependencies','optionalDependencies','peerDependencies','peerDependenciesMeta','engines'):
+                      assert v.get(k,{})==m[k],('REGISTRY_METADATA_MISMATCH',m['name'],k)
+          Path('registry-metadata.json').write_text(json.dumps(metas,sort_keys=True,indent=2)+'\n')
+          PYMETA
+          timeout 90 env -i PATH="$PATH" HOME="$work/home" TMPDIR="$work/tmp" python3 metadata.py
+          test ! -d node_modules
+          python3 - <<'PYEMIT'
+          import gzip,base64,hashlib
+          from pathlib import Path
+          for name in ('package.json','package-lock.json','registry-metadata.json','compatibility-review.json'):
+              raw=Path(name).read_bytes(); assert len(raw)<=512000
+              encoded=base64.b64encode(gzip.compress(raw,mtime=0)).decode('ascii')
+              chunks=[encoded[i:i+700] for i in range(0,len(encoded),700)]
+              print('SDK_COMPAT_BEGIN',name,len(raw),len(chunks),hashlib.sha256(raw).hexdigest())
+              for i,c in enumerate(chunks): print('SDK_COMPAT_CHUNK',name,i,c)
+              print('SDK_COMPAT_END',name)
+          print('SDK_COMPAT_CANDIDATE_ONLY_NOT_APPROVED')
+          PYEMIT
